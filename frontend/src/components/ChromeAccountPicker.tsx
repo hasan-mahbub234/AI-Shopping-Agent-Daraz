@@ -1,0 +1,135 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { api, type ChromeAccount } from "@/lib/api";
+
+export function ChromeAccountPicker() {
+  const [data, setData] = useState<ChromeAccount | null>(null);
+  const [choice, setChoice] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    api
+      .chromeAccount()
+      .then((d) => {
+        setData(d);
+        setChoice(d.email ?? "");
+      })
+      .catch((e) => setMessage({ ok: false, text: `Couldn't load: ${e.message}` }));
+  }, []);
+
+  async function save() {
+    setSaving(true);
+    setMessage(null);
+    try {
+      const d = await api.setChromeAccount(choice || null);
+      setData(d);
+      setChoice(d.email ?? "");
+      setMessage({
+        ok: true,
+        text: d.email
+          ? `Saved. The next task shops as ${d.email}, and your addresses now use this email.`
+          : "Saved. The next task uses the agent's own browser profile.",
+      });
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!data) return message ? <Note {...message} /> : <p className="text-sm text-zinc-500">Loading…</p>;
+
+  const changed = choice !== (data.email ?? "");
+  const listed = data.profiles.some((p) => p.email === data.email);
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-5">
+      <div>
+        <h2 className="text-sm font-medium text-zinc-500">Shop as</h2>
+        <p className="mt-1 text-lg font-medium">{data.email ?? "No account (agent's own profile)"}</p>
+        <p className="mt-1 text-xs text-zinc-500">Your saved addresses use this email too.</p>
+        {data.email && !listed && (
+          <p className="mt-1 text-xs text-amber-700">
+            This account isn&apos;t signed in to your Chrome any more. Pick another one.
+          </p>
+        )}
+      </div>
+
+      {!data.uses_your_chrome && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          CHROME_DEBUG_PORT isn&apos;t set in the backend, so the agent runs its own browser and
+          doesn&apos;t use this account.
+        </p>
+      )}
+
+      <fieldset className="space-y-2">
+        <legend className="mb-1 text-sm font-medium text-zinc-500">Google accounts in your Chrome</legend>
+        {data.profiles.length === 0 && (
+          <p className="text-sm text-zinc-500">No Chrome profile is signed in to Google.</p>
+        )}
+        {data.profiles.map((p) => (
+          <Option key={p.email} value={p.email} choice={choice} onPick={setChoice}>
+            <span className="font-medium">{p.email}</span>
+            <span className="text-zinc-500"> · Chrome profile &quot;{p.name}&quot;</span>
+          </Option>
+        ))}
+        <Option value="" choice={choice} onPick={setChoice}>
+          <span className="font-medium">None</span>
+          <span className="text-zinc-500"> · use the agent&apos;s own browser profile</span>
+        </Option>
+      </fieldset>
+
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={save}
+          disabled={saving || !changed}
+          className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-700 disabled:opacity-40"
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
+        <span className="text-xs text-zinc-500">Applies from the next task; a running one keeps its account.</span>
+      </div>
+      {message && <Note {...message} />}
+    </section>
+  );
+}
+
+function Option({
+  value,
+  choice,
+  onPick,
+  children,
+}: {
+  value: string;
+  choice: string;
+  onPick: (v: string) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <label
+      className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-sm transition ${
+        choice === value ? "border-zinc-900 bg-zinc-50" : "border-zinc-200 hover:border-zinc-400"
+      }`}
+    >
+      <input
+        type="radio"
+        name="chrome-account"
+        checked={choice === value}
+        onChange={() => onPick(value)}
+        className="accent-zinc-900"
+      />
+      <span className="min-w-0 truncate">{children}</span>
+    </label>
+  );
+}
+
+function Note({ ok, text }: { ok: boolean; text: string }) {
+  return (
+    <p className={`rounded-lg px-3 py-2 text-sm ${ok ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700"}`}>
+      {text}
+    </p>
+  );
+}
