@@ -5,6 +5,70 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/* Brand: black on white, with greys for tints. */
+@theme {
+  --color-brand-50: #f6f6f7;
+  --color-brand-100: #ececee;
+  --color-brand-200: #dcdce0;
+  --color-brand-300: #b4b4bb;
+  --color-brand-400: #71717a;
+  --color-brand-500: #18181b;
+  --color-brand-600: #18181b;
+  --color-brand-700: #09090b;
+
+  --animate-fade-up: fade-up 0.35s ease-out both;
+  --animate-fade-in: fade-in 0.15s ease-out both;
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
 body {
-  @apply bg-zinc-50 text-zinc-900;
+  @apply bg-white text-zinc-900;
+}
+
+::selection {
+  @apply bg-zinc-900 text-white;
+}
+
+/* A white panel with a hairline border and a soft shadow. */
+@utility card {
+  @apply rounded-2xl border border-zinc-200/70 bg-white shadow-[0_1px_2px_rgb(16_24_40/0.04),0_12px_32px_-16px_rgb(16_24_40/0.12)];
+}
+
+/* Main action: black. */
+@utility btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-zinc-900/20 transition hover:bg-zinc-700 hover:shadow-lg active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40;
+}
+
+/* Secondary action: white with a border. */
+@utility btn-secondary {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-sm font-medium text-zinc-700 shadow-xs transition hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40;
+}
+
+/* Text inputs and selects. */
+@utility field {
+  @apply w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm shadow-xs outline-none transition placeholder:text-zinc-400 hover:border-zinc-300 focus:border-brand-400 focus:ring-4 focus:ring-zinc-900/10 disabled:bg-zinc-50;
+}
+
+/* Small section label above a card's content. */
+@utility eyebrow {
+  @apply text-xs font-semibold tracking-wide text-zinc-500 uppercase;
+}
+
+/* Confirming a purchase: green gradient. */
+@utility btn-success {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-linear-to-r from-emerald-500 to-teal-500 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-emerald-500/25 transition hover:shadow-lg hover:shadow-emerald-500/30 hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40;
 }

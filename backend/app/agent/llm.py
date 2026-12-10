@@ -122,19 +122,31 @@ class ShoppingBrain:
         """Indices of results that are the product wanted (not accessories, parts or other
         products that only share words)."""
         listing = [{"index": i, "title": p.title[:200]} for i, p in enumerate(candidates)]
+        # One verdict per result: small models answer an empty list when asked only for the
+        # matching indices, but judge each result reliably.
         data = self._json(
-            "You check shopping search results. Return every result that IS the product the "
-            "user wants to buy. When the user names a brand, model or variant (e.g. JBL Flip 7, "
-            "128GB, 2-pack), keep only results of that same brand, model and variant: not the "
-            "previous or next model, not 'compatible with' or look-alike products. When the "
-            "user names a color or size, keep results in it or that offer it as an option. If "
-            "the user named no brand, any brand that fits is fine. Leave out accessories, spare "
-            "parts, covers, refills and different products that only share words with the "
-            'request. Reply as JSON: {"indices": [int, ...]}.',
+            "You check shopping search results. For EACH result, decide whether it IS the "
+            "product the user wants to buy. When the user names a brand, model or variant (e.g. "
+            "JBL Flip 7, 128GB, 2-pack), only results of that same brand, model and variant "
+            "match: not the previous or next model, not 'compatible with' or look-alike "
+            "products. When the user names a color or size, results in it or offering it as an "
+            "option match. If the user named no brand, any brand that fits matches. Accessories, "
+            "spare parts, covers, refills and different products that only share words with "
+            "the request don't match. Reply as JSON: "
+            '{"results": [{"index": int, "match": bool, "why": "max 8 words"}]}, with every '
+            "result.",
             json.dumps({"want": query, "notes": notes, "results": listing}),
         )
-        if data is not None and isinstance(data.get("indices"), list):
-            return [i for i in data["indices"] if isinstance(i, int) and 0 <= i < len(candidates)]
+        verdicts = data.get("results") if data is not None else None
+        if isinstance(verdicts, list) and verdicts:
+            return [
+                v["index"]
+                for v in verdicts
+                if isinstance(v, dict)
+                and v.get("match") is True
+                and isinstance(v.get("index"), int)
+                and 0 <= v["index"] < len(candidates)
+            ]
         want = _tokens(f"{query} {notes or ''}")
         return [
             i

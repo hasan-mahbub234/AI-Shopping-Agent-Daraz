@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Open a Chrome window the shopping agent can use. Sign in to Google, Amazon, Etsy etc. in it
+# Open a Chrome window the shopping agent can use. Sign in to Google and Daraz in it
 # once; it remembers you. Use it like a normal browser. The agent works in its own tab.
 #
 # Chrome refuses remote control of your main profile (Chrome 136+), so this uses a separate

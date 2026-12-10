@@ -24,7 +24,7 @@ from seleniumbase import sb_cdp
 from seleniumbase.core.sb_cdp import CDPMethods
 from seleniumbase.undetected.cdp_driver import cdp_util
 
-from app.agent.chrome_profiles import running_profile
+from app.agent.chrome_profiles import close_chrome, running_profile
 from app.agent.types import AgentError, BrowserLost
 
 log = logging.getLogger(__name__)
@@ -49,6 +49,17 @@ def port_alive(host: str, port: int, timeout: float = 2) -> bool:
 _launch_lock = threading.Lock()
 
 
+def chrome_binary() -> str | None:
+    return next(
+        (
+            shutil.which(c)
+            for c in ("google-chrome", "google-chrome-stable", "chromium")
+            if shutil.which(c)
+        ),
+        None,
+    )
+
+
 def launch_chrome(port: int, profile: Path, host: str = "127.0.0.1") -> subprocess.Popen | None:
     """Open the agent's signed-in Chrome profile (as scripts/open-chrome.sh does).
 
@@ -57,14 +68,7 @@ def launch_chrome(port: int, profile: Path, host: str = "127.0.0.1") -> subproce
     with _launch_lock:
         if port_alive(host, port, 1):
             return None
-        chrome = next(
-            (
-                shutil.which(c)
-                for c in ("google-chrome", "google-chrome-stable", "chromium")
-                if shutil.which(c)
-            ),
-            None,
-        )
+        chrome = chrome_binary()
         if not chrome:
             log.warning("Chrome not found; can't open it automatically")
             return None
@@ -98,8 +102,10 @@ class BrowserSession:
         attach_host: str = "127.0.0.1",
         attach_port: int | None = None,
         attach_profile: Path | None = None,
+        sandbox: bool = True,
     ):
         self.profile_dir = profile_dir
+        self.sandbox = sandbox
         self.headless = headless
         self.timeout = timeout_ms / 1000
         self.attach_host = attach_host
@@ -108,6 +114,7 @@ class BrowserSession:
         self.sb: Any = None
         self.lost = False
         self._opened: subprocess.Popen | None = None  # Chrome we opened for this task
+        self.switched_from: str | None = None  # agent window of another account we closed
         self._watch_stop = threading.Event()
         self._fedcm: list[Any] = []  # Chrome's own sign-in dialogs seen (FedCM)
         self._fedcm_on = False
@@ -118,9 +125,15 @@ class BrowserSession:
             self._attach()
         else:
             self.profile_dir.mkdir(parents=True, exist_ok=True)
-            # A persistent profile keeps your logins (Amazon, Etsy, store accounts) between tasks.
+            # A persistent profile keeps your logins (Daraz, Google) between tasks.
             self.sb = sb_cdp.Chrome(
-                user_data_dir=str(self.profile_dir), headless=self.headless, lang="en-US"
+                user_data_dir=str(self.profile_dir),
+                headless=self.headless,
+                # On Linux SeleniumBase otherwise draws Chrome on a hidden screen of its own:
+                # use the real one ($DISPLAY: your desktop, or Docker's viewer) so you can help.
+                headed=not self.headless,
+                lang="en-US",
+                sandbox=self.sandbox,
             )
         threading.Thread(target=self._watch, name="browser-watchdog", daemon=True).start()
 
@@ -150,18 +163,39 @@ class BrowserSession:
     def _attach(self) -> None:
         """Connect to a Chrome the user opened, and work in a new tab of it."""
         assert self.attach_port
-        if not port_alive(self.attach_host, self.attach_port) and self.attach_host in (
-            "127.0.0.1",
-            "localhost",
-        ):
-            self._launch_local_chrome()
-        elif self.attach_profile:
-            other = running_profile(self.attach_port)
-            if other and other.resolve() != self.attach_profile.resolve():
+        local = self.attach_host in ("127.0.0.1", "localhost")
+        # Look at the process, not only the port: a busy Chrome can hold the port without
+        # answering in time, and launching another one then connects to the wrong account.
+        other = running_profile(self.attach_port) if local else None
+        if self.attach_profile and other and other.resolve() != self.attach_profile.resolve():
+            if other.parent.resolve() == self.attach_profile.parent.resolve():
+                # Another of the agent's own account windows (e.g. left over from a task the
+                # backend restart interrupted): close it and open the account you chose.
+                log.info(
+                    "Closing the agent's Chrome for %s to use %s",
+                    other.name,
+                    self.attach_profile.name,
+                )
+                if not close_chrome(self.attach_port):
+                    raise AgentError(
+                        f"The agent's Chrome window for {other.name} didn't close. Close it, "
+                        "then try again."
+                    )
+                self.switched_from = other.name
+                other = None
+            else:
                 raise AgentError(
                     f"A Chrome window for a different account is open (profile {other}). "
                     "Close it and try again, so the agent uses the account chosen on the Account "
                     "page."
+                )
+        if other is None and local and not port_alive(self.attach_host, self.attach_port):
+            self._launch_local_chrome()
+            now = running_profile(self.attach_port)
+            if self.attach_profile and now and now.resolve() != self.attach_profile.resolve():
+                raise AgentError(
+                    f"The Chrome on port {self.attach_port} uses profile {now}, not the account "
+                    "chosen on the Account page. Close it and try again."
                 )
         loop = asyncio.new_event_loop()
         try:
@@ -255,7 +289,24 @@ class BrowserSession:
             f"(async () => {{ {_VISIBLE_JS}\n const __r = await (async () => {{ {body} }})();"
             " return JSON.stringify(__r === undefined ? null : __r); })()"
         )
-        raw = self.sb.loop.run_until_complete(self.sb.page.evaluate(expr, await_promise=True))
+        for attempt in range(3):
+            try:
+                raw = self.sb.loop.run_until_complete(
+                    self.sb.page.evaluate(expr, await_promise=True)
+                )
+                break
+            except TypeError as e:
+                # Chrome answered nothing: the page navigated or reloaded while the script ran
+                # (e.g. a redirect after signing in), so the script's page is gone. Let the new
+                # page load and run it again.
+                if "unpack" not in str(e):
+                    raise
+                if attempt == 2:
+                    raise AgentError(
+                        "The page kept reloading while the agent read it. Try the task again."
+                    ) from e
+                self._check()
+                time.sleep(1.5)
         return json.loads(raw) if isinstance(raw, str) else raw
 
     def exists(self, selector: str) -> bool:
@@ -320,17 +371,6 @@ class BrowserSession:
             return None
         self.click('[data-agent-target="1"]')
         return label
-
-    def select_value(self, selector: str, value: str) -> None:
-        self.js(
-            f"""
-            const s = document.querySelector({json.dumps(selector)});
-            if (!s) return;
-            s.value = {json.dumps(value)};
-            s.dispatchEvent(new Event('input', {{bubbles: true}}));
-            s.dispatchEvent(new Event('change', {{bubbles: true}}));
-            """
-        )
 
     # ---------------------------------------------------------------- Chrome sign-in dialog
     # "Sign in to <site> with google.com" is Chrome's own dialog (FedCM), not part of the page:

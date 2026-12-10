@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, type Address, type AddressInput, type ChromeAccount } from "@/lib/api";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 const EMPTY: AddressInput = {
   label: "Home",
@@ -21,12 +22,14 @@ const EMPTY: AddressInput = {
 };
 
 const input =
-  "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10";
+  "field";
 
 export function AddressBook() {
   const [list, setList] = useState<Address[] | null>(null);
   const [editing, setEditing] = useState<Address | "new" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<Address | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -57,7 +60,29 @@ export function AddressBook() {
 
   return (
     <div className="space-y-4">
-      {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
+      {error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 ring-1 ring-rose-100">{error}</p>}
+      <ConfirmDialog
+        open={!!removing}
+        tone="danger"
+        title={`Delete "${removing?.label ?? ""}"?`}
+        confirmLabel={busy ? "Deleting…" : "Delete address"}
+        busy={busy}
+        onConfirm={async () => {
+          if (!removing) return;
+          setBusy(true);
+          await run(() => api.deleteAddress(removing.id));
+          setBusy(false);
+          setRemoving(null);
+        }}
+        onClose={() => setRemoving(null)}
+      >
+        {removing && (
+          <span className="block rounded-xl bg-zinc-50 px-3 py-2 text-zinc-700 ring-1 ring-zinc-200">
+            {removing.first_name} {removing.last_name}, {removing.line1}, {removing.city}
+          </span>
+        )}
+        <span className="mt-2 block">The agent won&apos;t use it for new orders. Orders already placed aren&apos;t affected.</span>
+      </ConfirmDialog>
 
       {list.map((a) =>
         editing !== "new" && editing?.id === a.id ? (
@@ -68,12 +93,12 @@ export function AddressBook() {
             onSave={(v) => run(() => api.updateAddress(a.id, v)).then(() => setEditing(null))}
           />
         ) : (
-          <article key={a.id} className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-zinc-200 bg-white p-5">
+          <article key={a.id} className="card flex flex-wrap items-start justify-between gap-3 p-5 transition hover:shadow-md">
             <div className="text-sm leading-6">
               <p className="font-medium">
                 {a.label}
                 {a.is_default && (
-                  <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                  <span className="ml-2 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 ring-1 ring-brand-200">
                     Default
                   </span>
                 )}
@@ -91,17 +116,17 @@ export function AddressBook() {
             </div>
             <div className="flex gap-2 text-sm">
               {!a.is_default && (
-                <button type="button" onClick={() => run(() => api.makeDefault(a.id))} className="rounded-lg border border-zinc-300 px-3 py-1.5 hover:border-zinc-500">
+                <button type="button" onClick={() => run(() => api.makeDefault(a.id))} className="btn-secondary px-3 py-1.5">
                   Make default
                 </button>
               )}
-              <button type="button" onClick={() => setEditing(a)} className="rounded-lg border border-zinc-300 px-3 py-1.5 hover:border-zinc-500">
+              <button type="button" onClick={() => setEditing(a)} className="btn-secondary px-3 py-1.5">
                 Edit
               </button>
               <button
                 type="button"
-                onClick={() => confirm(`Delete "${a.label}"?`) && run(() => api.deleteAddress(a.id))}
-                className="rounded-lg border border-zinc-300 px-3 py-1.5 text-rose-700 hover:border-rose-400"
+                onClick={() => setRemoving(a)}
+                className="btn-secondary px-3 py-1.5 text-rose-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
               >
                 Delete
               </button>
@@ -120,7 +145,7 @@ export function AddressBook() {
         <button
           type="button"
           onClick={() => setEditing("new")}
-          className="w-full rounded-2xl border border-dashed border-zinc-300 p-4 text-sm text-zinc-600 hover:border-zinc-500"
+          className="w-full rounded-2xl border-2 border-dashed border-brand-200 bg-brand-50/30 p-5 text-sm font-semibold text-brand-700 transition hover:border-brand-400 hover:bg-brand-50"
         >
           + Add address
         </button>
@@ -151,7 +176,7 @@ function AddressForm({
         // Addresses always use the email of the account the agent shops as.
         if (c.email) setV((cur) => ({ ...cur, email: c.email! }));
       })
-      .catch(() => setChrome({ email: null, profiles: [], uses_your_chrome: false }));
+      .catch(() => setChrome({ email: null, profiles: [], uses_your_chrome: false, signin_open: false }));
   }, []);
 
   const set = (k: keyof AddressInput) => (e: React.ChangeEvent<HTMLInputElement>) =>
@@ -174,7 +199,7 @@ function AddressForm({
         await onSave({ ...v, country: v.country.toUpperCase() });
         setBusy(false);
       }}
-      className="grid grid-cols-2 gap-3 rounded-2xl border border-zinc-300 bg-white p-5 sm:grid-cols-6"
+      className="card grid grid-cols-2 gap-3 p-5 ring-2 ring-brand-500/10 sm:grid-cols-6"
     >
       {field("label", "Label", { className: "col-span-2 sm:col-span-6", placeholder: "Home" })}
       {field("first_name", "First name", { className: "col-span-1 sm:col-span-3", autoComplete: "given-name" })}
@@ -182,9 +207,9 @@ function AddressForm({
       {chrome?.email ? (
         <div className="col-span-2 sm:col-span-3">
           <span className="mb-1 block text-xs font-medium text-zinc-600">Email (your shopping account)</span>
-          <p className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-700">
+          <p className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-700">
             {chrome.email}{" "}
-            <Link href="/account" className="text-xs text-zinc-500 underline hover:text-zinc-900">
+            <Link href="/account" className="text-xs font-medium text-brand-600 hover:text-brand-700">
               change
             </Link>
           </p>
@@ -201,14 +226,14 @@ function AddressForm({
       {field("postal_code", "ZIP / postal code (optional)", { className: "col-span-1 sm:col-span-2", required: false, autoComplete: "postal-code" })}
       {field("country", "Country code", { className: "col-span-1 sm:col-span-2", maxLength: 2, minLength: 2, placeholder: "US", autoComplete: "country" })}
       <label className="col-span-1 flex items-end gap-2 pb-2 text-sm sm:col-span-4">
-        <input type="checkbox" checked={v.is_default} onChange={set("is_default")} className="size-4" />
+        <input type="checkbox" checked={v.is_default} onChange={set("is_default")} className="size-4 accent-brand-500" />
         Use by default
       </label>
       <div className="col-span-2 flex justify-end gap-2 sm:col-span-6">
-        <button type="button" onClick={onCancel} className="rounded-lg border border-zinc-300 px-4 py-2 text-sm hover:border-zinc-500">
+        <button type="button" onClick={onCancel} className="btn-secondary">
           Cancel
         </button>
-        <button type="submit" disabled={busy} className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50">
+        <button type="submit" disabled={busy} className="btn-primary">
           {busy ? "Saving…" : "Save address"}
         </button>
       </div>

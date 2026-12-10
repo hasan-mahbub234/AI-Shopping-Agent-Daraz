@@ -39,13 +39,13 @@ class Settings(BaseSettings):
     chrome_agent_profile: Path = Path("~/.config/ai-shopping-chrome")
     # The Google account to shop as is chosen on the app's Account page (stored in the database).
     chrome_user_data_dir: Path = Path("~/.config/google-chrome")  # your normal Chrome folder
+    # Chrome's own sandbox. Docker turns it off: the container is the sandbox there, and Chrome's
+    # can't start inside Docker's default security profile.
+    chrome_sandbox: bool = True
     # How long the agent waits for you to solve a CAPTCHA / log in / finish payment.
     human_wait_minutes: int = 10
 
-    # Site base URLs
-    amazon_base_url: str = "https://www.amazon.com"
-    etsy_base_url: str = "https://www.etsy.com"
-    clearlidz_base_url: str = "https://www.clearlidz.com"
+    # Store base URLs
     daraz_base_url: str = "https://www.daraz.com.bd"
 
     # LLM (OpenAI-compatible). Blank key -> deterministic heuristics instead of an LLM.
@@ -62,8 +62,13 @@ class Settings(BaseSettings):
     # Daraz Cash on Delivery orders are placed without the Approve step (you pay the courier
     # at the door). Set to false to approve them like every other order.
     daraz_cod_without_approval: bool = True
-    # Daraz listings averaging below this many stars (from 5+ ratings) are never chosen.
+    # Listings averaging below this many stars (from 5+ ratings) are never chosen.
     daraz_bad_rating: float = 3.5
+
+    @field_validator("chrome_debug_port", mode="before")
+    @classmethod
+    def _blank_port(cls, v: object) -> object:
+        return None if isinstance(v, str) and not v.strip() else v  # "" = launch own Chrome
 
     @field_validator("openai_api_key", mode="before")
     @classmethod

@@ -46,4 +46,10 @@ _ADD_COLUMNS = [
     "ALTER TABLE agent_shopping_tasks ADD COLUMN IF NOT EXISTS shipping_address JSONB",
     "ALTER TABLE agent_shopping_tasks ADD COLUMN IF NOT EXISTS payment JSONB",
     "ALTER TABLE agent_addresses ADD COLUMN IF NOT EXISTS area VARCHAR(100)",
+    "ALTER TABLE agent_shopping_tasks ADD COLUMN IF NOT EXISTS kind VARCHAR(16) "
+    "NOT NULL DEFAULT 'buy'",
+    "ALTER TABLE agent_shopping_tasks ADD COLUMN IF NOT EXISTS order_task_id UUID",
+    "ALTER TABLE agent_shopping_tasks ADD COLUMN IF NOT EXISTS order_number VARCHAR(64)",
+    "ALTER TABLE agent_shopping_tasks ADD COLUMN IF NOT EXISTS order_cancelled_at "
+    "TIMESTAMP WITH TIME ZONE",
 ]

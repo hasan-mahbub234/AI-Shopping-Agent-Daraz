@@ -1,4 +1,6 @@
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
+/** Where you watch and help the agent's browser (noVNC, when it runs in Docker), if set. */
+export const BROWSER_VIEW_URL = process.env.NEXT_PUBLIC_BROWSER_VIEW_URL || null;
 
 export type TaskStatus =
   | "queued"
@@ -9,6 +11,7 @@ export type TaskStatus =
   | "filling_details"
   | "awaiting_approval"
   | "placing_order"
+  | "cancelling_order"
   | "needs_user"
   | "completed"
   | "rejected"
@@ -46,6 +49,9 @@ export interface CheckoutSummary {
 
 export interface Task {
   id: string;
+  /** "buy" places an order; "cancel" cancels the order of order_task_id on its store. */
+  kind: "buy" | "cancel";
+  order_task_id: string | null;
   query: string;
   site: string;
   quantity: number;
@@ -63,6 +69,9 @@ export interface Task {
   selected_product: Product | null;
   checkout_summary: CheckoutSummary | null;
   order_confirmation: string | null;
+  order_number: string | null;
+  order_cancelled_at: string | null;
+  can_cancel_order: boolean;
   has_screenshot: boolean;
   approval_expires_at: string | null;
   created_at: string;
@@ -86,12 +95,17 @@ export interface Site {
   base_url: string;
 }
 
+const SITE_NAMES: Record<string, string> = { daraz: "Daraz" };
+
+/** Display name of a store key ("daraz" -> "Daraz"). */
+export function siteName(key: string): string {
+  return SITE_NAMES[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
+}
+
 export interface Payment {
-  method: "google_pay" | "stripe" | "account" | "cod" | null;
+  method: "cod" | null;
   note: string;
   available: string[];
-  google_pay: boolean;
-  stripe: boolean;
 }
 
 export interface AddressFields {
@@ -174,6 +188,7 @@ export interface ChromeAccount {
   email: string | null;
   profiles: { email: string; name: string }[];
   uses_your_chrome: boolean;
+  signin_open: boolean;
 }
 
 function audioName(audio: Blob): string {
@@ -182,9 +197,6 @@ function audioName(audio: Blob): string {
 }
 
 export const PAYMENT_LABEL: Record<string, string> = {
-  google_pay: "Google Pay",
-  stripe: "Stripe",
-  account: "Saved account payment",
   cod: "Cash on Delivery",
 };
 
@@ -226,6 +238,8 @@ export const api = {
   sites: () => request<Site[]>("/sites"),
   tasks: () => request<Task[]>("/tasks"),
   task: (id: string) => request<TaskDetail>(`/tasks/${id}`),
+  cancelOrder: (id: string) => request<Task>(`/tasks/${id}/cancel-order`, { method: "POST" }),
+  markCancelled: (id: string) => request<Task>(`/tasks/${id}/mark-cancelled`, { method: "POST" }),
   deleteHistory: () => request<{ deleted: number }>("/tasks/history", { method: "DELETE" }),
   create: (body: NewTask) => request<Task>("/tasks", { method: "POST", body: JSON.stringify(body) }),
   createFromVoice: (audio: Blob, f: MediaTaskFields) =>
@@ -236,6 +250,8 @@ export const api = {
   chromeAccount: () => request<ChromeAccount>("/settings/chrome-account"),
   setChromeAccount: (email: string | null) =>
     request<ChromeAccount>("/settings/chrome-account", { method: "PUT", body: JSON.stringify({ email }) }),
+  openSigninBrowser: () => request<ChromeAccount>("/settings/signin-browser", { method: "POST" }),
+  closeSigninBrowser: () => request<ChromeAccount>("/settings/signin-browser", { method: "DELETE" }),
   addresses: () => request<Address[]>("/addresses"),
   createAddress: (a: AddressInput) =>
     request<Address>("/addresses", { method: "POST", body: JSON.stringify(a) }),

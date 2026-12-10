@@ -5,15 +5,16 @@ request), with the result cards as a fallback. The product goes through "Buy Now
 item is checked out, never other things sitting in your Daraz cart.
 
 Daraz needs you signed in (no guest checkout). When it asks, the agent picks "Google" on the
-sign-in form and, in Google's window, the account chosen on the app's Account page (it never types a
-password; if Google asks for one, you finish it). It and ships to the address saved in your Daraz
-account. There is no Google Pay or Stripe: after you approve, the agent picks Cash on Delivery
-if Daraz offers it, otherwise you choose the payment in the browser window.
+sign-in form and, in Google's window, the account chosen on the app's Account page (it never
+types a password; if Google asks for one, you finish it). It ships to the address saved in your
+Daraz account. Orders are paid with Cash on Delivery only: if Daraz doesn't offer it, nothing is
+ordered.
 """
 
 from __future__ import annotations
 
 import json
+import random
 import re
 import time
 from typing import Any
@@ -21,6 +22,12 @@ from urllib.parse import quote_plus
 
 from app.agent.checkout import set_text
 from app.agent.sites.base import SiteAdapter
+from app.agent.sites.common import CANCEL_DONE as _CANCEL_DONE
+from app.agent.sites.common import CLICK_TILE_JS as _CLICK_TILE_JS
+from app.agent.sites.common import GOOGLE_WINDOW_JS as _GOOGLE_WINDOW_JS
+from app.agent.sites.common import LABEL_JS as _LABEL_JS
+from app.agent.sites.common import NATIVE_REASON_JS as _NATIVE_REASON_JS
+from app.agent.sites.common import best_option
 from app.agent.types import AgentError, Product, parse_price, parse_sold
 from app.config import Settings
 
@@ -128,32 +135,6 @@ el.setAttribute('data-agent-target', '1');
 return true;
 """
 
-# Inside Google's sign-in window: what to press next. Never types anything.
-_GOOGLE_WINDOW_JS = r"""
-const want = (%s || '').toLowerCase();
-const text = (document.body?.innerText || '').slice(0, 4000);
-document.querySelectorAll('[data-agent-target]')
-  .forEach(e => e.removeAttribute('data-agent-target'));
-const mark = e => { e.setAttribute('data-agent-target', '1'); return true; };
-if ([...document.querySelectorAll('input[type=password]')].some(__vis)) return 'password';
-if (/couldn.t sign you in|may not be secure|verify it.s you|2-step/i.test(text)) return 'blocked';
-// A Continue / Allow button (e.g. "You're signing back in to …") comes first: that page also
-// shows your email, and clicking the email there does nothing.
-const btn = [...document.querySelectorAll('button, [role=button]')].find(b => __vis(b) &&
-  /^(continue|allow|confirm|next)\b/i.test((b.innerText || '').trim()) &&
-  !/another|different|cancel/i.test(b.innerText || ''));
-if (btn) return mark(btn) && 'continue';
-const accounts = [...document.querySelectorAll('[data-identifier], [data-email]')].filter(__vis);
-let acc = accounts.find(e => ((e.getAttribute('data-identifier') || e.getAttribute('data-email'))
-  || '').toLowerCase() === want);
-if (!acc && want) acc = [...document.querySelectorAll('div, li')].filter(__vis)
-  .find(e => (e.innerText || '').trim().toLowerCase() === want);
-if (!acc && accounts.length === 1) acc = accounts[0];
-if (acc) return mark(acc.closest('[role=link], li, [jsname]') || acc) && 'account';
-if (accounts.length > 1) return 'choose';
-return 'waiting';
-"""
-
 # The shipping page shows an address form instead of your address when none is saved.
 _NO_ADDRESS_JS = r"""
 return [...document.querySelectorAll('input')].some(e => __vis(e) &&
@@ -223,39 +204,6 @@ _COD_SELECTED_JS = (
     " e.children.length === 0 && /pay in cash to our courier/i.test(e.innerText || ''))"
 )
 
-# Daraz draws some buttons ("Proceed to Pay", "Confirm Order") as styled divs: find the
-# smallest visible element with that label, preferring a clickable ancestor close by.
-_LABEL_JS = r"""
-const re = new RegExp(%s, 'i');
-document.querySelectorAll('[data-agent-target]')
-  .forEach(e => e.removeAttribute('data-agent-target'));
-const els = [...document.querySelectorAll('body *')].filter(e => __vis(e) &&
-  re.test((e.innerText || '').trim().replace(/\s+/g, ' ')) && (e.innerText || '').length < 60);
-els.sort((a, b) => a.innerText.length - b.innerText.length ||
-  a.querySelectorAll('*').length - b.querySelectorAll('*').length);
-const el = els[0];
-if (!el) return null;
-const target = el.closest('button, a, [role=button], [class*=button], [class*=btn]') || el;
-if (target.disabled || /disabled/.test(String(target.className))) return null;
-target.setAttribute('data-agent-target', '1');
-return el.innerText.trim();
-"""
-
-_CLICK_TILE_JS = r"""
-const re = new RegExp(%s, 'i');
-document.querySelectorAll('[data-agent-target]')
-  .forEach(e => e.removeAttribute('data-agent-target'));
-const els = [...document.querySelectorAll('div, li, label, span, button, a')]
-  .filter(e => __vis(e) && re.test((e.innerText || '').trim()) && (e.innerText || '').length < 120);
-// The smallest matching element is the tile's label; click its nearest clickable box.
-els.sort((a, b) => a.innerText.length - b.innerText.length);
-const el = els[0];
-if (!el) return null;
-(el.closest('[class*=item], [class*=method], [class*=channel], li, label, button') || el)
-  .setAttribute('data-agent-target', '1');
-return el.innerText.trim().slice(0, 60);
-"""
-
 
 class DarazAdapter(SiteAdapter):
     key = "daraz"
@@ -264,12 +212,7 @@ class DarazAdapter(SiteAdapter):
     _google_chosen = False
     _chosen_dialog: tuple[str, float] | None = None
     _continue_pressed = 0
-    account_payment = "Cash on Delivery"
     pick_value = True  # cheapest item that matches and is well rated (see runner)
-    # "Proceed to Pay" only opens the payment page; "Confirm Order" there places the order
-    # (Cash on Delivery) and is only clicked after you approve.
-    place_order_text = r"^confirm order\b"
-    checkout_ready_selectors: list[str] = []  # waits on the button text instead (below)
 
     # ---------------------------------------------------------------- human-in-the-loop
     def blocker(self) -> str | None:
@@ -557,32 +500,9 @@ class DarazAdapter(SiteAdapter):
     # ---------------------------------------------------------------- checkout
     # ---------------------------------------------------------------- address form
     @staticmethod
-    def _norm(text: str) -> str:
-        return re.sub(r"[^a-z0-9]", "", (text or "").lower())
-
-    @classmethod
-    def best_option(cls, wanted: str, options: list[str]) -> int | None:
+    def best_option(wanted: str, options: list[str]) -> int | None:
         """Index of the option matching `wanted` (exact, then contained, then most words)."""
-        w = cls._norm(wanted)
-        if not w:
-            return None
-        norm = [cls._norm(o) for o in options]
-        for i, o in enumerate(norm):
-            if o == w:
-                return i
-        for i, o in enumerate(norm):
-            if o and (o.startswith(w) or w.startswith(o)):
-                return i
-        for i, o in enumerate(norm):
-            if o and (w in o or o in w):
-                return i
-        words = set(re.findall(r"[a-z0-9]+", wanted.lower()))
-        scored = [
-            (len(words & set(re.findall(r"[a-z0-9]+", o.lower()))), i)
-            for i, o in enumerate(options)
-        ]
-        best = max(scored, default=(0, None))
-        return best[1] if best[0] else None
+        return best_option(wanted, options)
 
     def _choose(self, label: str, wanted: str) -> bool:
         """Open the Region / City / Area dropdown and click the matching choice."""
@@ -694,8 +614,6 @@ class DarazAdapter(SiteAdapter):
                 "for this order, nothing is ordered."
             ),
             "available": ["Cash on Delivery"],
-            "google_pay": False,
-            "stripe": False,
         }
 
     def place_without_approval(self, payment: dict[str, Any]) -> bool:
@@ -804,3 +722,273 @@ class DarazAdapter(SiteAdapter):
         if "thank" in url or "/success" in url or "ordersuccess" in url:
             return True
         return bool(self._CONFIRMED_TEXT.search(text))
+
+    # ---------------------------------------------------------------- cancel an order
+    supports_cancel = True
+    orders_url = "https://my.daraz.com.bd/customer/order/index/"
+
+    def _find_order(self, number: str | None, title: str) -> int | None:
+        """Index (as marked by _ORDERS_JS) of the order to cancel: by order number when known,
+        else the newest order whose items share most words with the product title."""
+        orders: list[dict[str, Any]] = []
+        end = time.time() + 15
+        while time.time() < end and not orders:
+            orders = self.b.js(_ORDERS_JS) or []
+            if not orders:
+                time.sleep(1)
+        if not orders:
+            return None
+        if number:
+            hit = next((o for o in orders if o.get("number") == number), None)
+            if hit:
+                self.ctx.log(f"Found order #{number} on Daraz.")
+                return hit["index"]
+        want = set(re.findall(r"[a-z0-9]+", title.lower()[:120]))
+        best, best_score = None, 0.0
+        for o in orders:  # newest first on Daraz
+            words = set(re.findall(r"[a-z0-9]+", (o.get("text") or "").lower()))
+            score = len(want & words) / max(len(want), 1)
+            if score > best_score + 0.05:
+                best, best_score = o, score
+        if best is None or best_score < 0.5:
+            return None
+        self.ctx.log(f"Found the order on Daraz: #{best.get('number')} ({best_score:.0%} match).")
+        return best["index"]
+
+    # True once SUBMIT on Daraz's cancellation form was clicked (the runner reports it if the
+    # window closes before Daraz confirms).
+    cancel_submitted = False
+
+    def _cancel_done(self) -> bool:
+        return bool(re.search(_CANCEL_DONE, self.b.text(20000), re.IGNORECASE))
+
+    def _cancel_confirmed(self) -> bool:
+        """After SUBMIT: Daraz's confirmation text, the order shown as Cancelled, or the
+        cancellation form gone from the page (checked twice, so not mid-navigation)."""
+        if self._cancel_done():
+            return True
+        if not self.cancel_submitted:
+            return False
+        for _ in range(2):
+            if not self.b.js(_CANCEL_FORM_GONE_JS):
+                return False
+            time.sleep(1.5)
+        return True
+
+    def _pick_reason(self) -> str | None:
+        """Choose a cancellation reason at random from Daraz's list; returns it."""
+        picked = self.b.js(_NATIVE_REASON_JS)
+        if picked:
+            return picked
+        if not self.b.js(_OPEN_REASON_JS):
+            return None
+        self.b.click('[data-agent-target="1"]')
+        options: list[str] = []
+        end = time.time() + 5
+        while time.time() < end and not options:
+            time.sleep(0.4)
+            options = self.b.js(_REASON_OPTIONS_JS) or []
+        if not options:
+            return None
+        index = random.randrange(len(options))
+        self.b.click(f'[data-agent-option="{index}"]')
+        time.sleep(0.8)
+        return options[index] if self.b.js(_REASON_CHOSEN_JS) else None
+
+    def _tick_policy(self) -> bool:
+        state = self.b.js(_POLICY_JS)
+        if state == "found":
+            self.b.click('[data-agent-policy="1"]')
+            time.sleep(0.5)
+            state = self.b.js(_POLICY_JS)
+        return state == "checked"
+
+    def _submit_ready(self, seconds: float = 6) -> bool:
+        end = time.time() + seconds
+        while time.time() < end:
+            if self.b.js(_SUBMIT_READY_JS):
+                return True
+            time.sleep(0.5)
+        return False
+
+    def cancel_order(self, order: dict[str, Any]) -> str:
+        """Cancel an order on Daraz. Runs only after you set the order to Cancel in the app.
+        Any step that doesn't look as expected is handed to you in the browser window."""
+        number, title = order.get("order_number"), order.get("title") or ""
+        self._open(self.orders_url, settle=4)
+        index = self._find_order(number, title)
+        if index is None:
+            if number:
+                self._open(f"https://my.daraz.com.bd/customer/order/view/?tradeOrderId={number}", 4)
+            else:
+                self.ctx.wait_for_user(
+                    f"Couldn't find the order for '{title[:60]}' in your Daraz orders. Open it "
+                    "in the browser window and click Cancel; the agent continues from there.",
+                    lambda: bool(re.search(r"cancellation|reason", self.b.text(6000), re.I)),
+                )
+        else:
+            self.b.click(f'[data-agent-manage="{index}"]')
+            time.sleep(3)
+            self.ensure_clear()
+
+        page = self.b.text(6000)
+        if self._cancel_done():
+            return "This order was already cancelled on Daraz."
+        if re.search(r"\b(shipped|out for delivery|delivered)\b", page, re.I) and not re.search(
+            r"^\s*cancel\s*$", page, re.I | re.M
+        ):
+            raise AgentError(
+                "Daraz shows this order as shipped or delivered, so it can't be cancelled any "
+                "more. Refuse the parcel at the door or return it instead."
+            )
+        if not re.search(r"reason", page, re.I):  # not on the cancel form yet
+            clicked = self._click_label(r"^cancel( item| order)?$")
+            if not clicked:
+                self.ctx.wait_for_user(
+                    "Daraz shows no Cancel button for this order (it may already be packed). "
+                    "Click Cancel in the browser window if it's there; the agent continues "
+                    "from the cancellation form.",
+                    lambda: bool(re.search(r"reason", self.b.text(6000), re.I)),
+                )
+            else:
+                self.ctx.log(f"Clicked '{clicked}'.")
+                time.sleep(3)
+
+        reason = self._pick_reason()
+        if reason:
+            self.ctx.log(f"Cancellation reason: {reason}.")
+        else:
+            self.ctx.log("Couldn't choose a cancellation reason myself.", "warning")
+        # Some reasons make "Additional Information" mandatory: always say what and why.
+        if self.b.exists("textarea"):
+            note = f"Please cancel my order for {title.strip()}."
+            if reason:
+                note += f" Reason: {reason}."
+            if len(note) > 256:
+                note = f"Please cancel my order for {title.strip()[:150]}..." + (
+                    f" Reason: {reason}." if reason else ""
+                )
+            set_text(self.b, "textarea", note[:256])
+            self.ctx.log(f"Additional information: {note[:256]}")
+        if self._tick_policy():
+            self.ctx.log("Accepted Daraz's cancellation policy.")
+        else:
+            self.ctx.log("Couldn't tick the cancellation policy box myself.", "warning")
+        if self._submit_ready():
+            submit = self._click_label(r"^submit$")
+            if submit:
+                self.cancel_submitted = True
+                self.ctx.log(f"Clicked '{submit}'.")
+        else:
+            self.ctx.log("Daraz's SUBMIT button stayed disabled.", "warning")
+        end = time.time() + 30
+        while time.time() < end and not self._cancel_confirmed():
+            time.sleep(1.5)
+        if not self._cancel_confirmed():
+            self.ctx.wait_for_user(
+                "Finish the cancellation in the browser window (pick a reason, tick the policy "
+                "box, submit). The agent sees when Daraz confirms it.",
+                self._cancel_confirmed,
+            )
+        self.ctx.log("Daraz accepted the cancellation.")
+        return self.b.text(1500)
+
+
+# After SUBMIT: the order shows as Cancelled, or the cancellation form (its SUBMIT button and
+# reason picker) has left the page.
+_CANCEL_FORM_GONE_JS = r"""
+if (document.readyState !== 'complete') return false;
+const text = document.body.innerText;
+if (/^\s*cancell?ed\s*$/im.test(text) || /cancellation (details|requested)/i.test(text))
+  return true;
+const submit = [...document.querySelectorAll('button, [role=button], a, div, span')]
+  .some(e => __vis(e) && /^submit$/i.test((e.innerText || '').trim()));
+return !submit && !/select (a |the )?reason|reason for cancell?ation/i.test(text);
+"""
+
+# Orders on "My Orders": each block that shows "Order #<number>", with its Manage link.
+_ORDERS_JS = r"""
+document.querySelectorAll('[data-agent-manage]')
+  .forEach(e => e.removeAttribute('data-agent-manage'));
+const heads = [...document.querySelectorAll('body *')].filter(e => __vis(e) &&
+  e.children.length <= 2 && /order\s*#?\s*\d{6,}/i.test(e.innerText || '') &&
+  (e.innerText || '').length < 80);
+const out = [];
+const seen = new Set();
+heads.forEach(h => {
+  const number = (h.innerText.match(/(\d{6,})/) || [])[1];
+  if (!number || seen.has(number)) return;
+  let box = h;
+  for (let i = 0; i < 8 && box.parentElement; i++) {
+    const up = box.parentElement;
+    const nums = new Set((up.innerText.match(/order\s*#?\s*\d{6,}/gi) || [])
+      .map(t => t.replace(/\D/g, '')));
+    if (nums.size > 1) break;
+    box = up;
+  }
+  seen.add(number);
+  const i = out.length;
+  const manage = [...box.querySelectorAll('a, button, [role=button], span, div')].find(e =>
+    __vis(e) && /^(manage|view|details?|order details)$/i.test((e.innerText || '').trim()))
+    || box.querySelector('a[href*="order/view"], a[href*="tradeOrderId"]') || h;
+  manage.setAttribute('data-agent-manage', String(i));
+  out.push({index: i, number, text: box.innerText.replace(/\s+/g, ' ').slice(0, 500)});
+});
+return out;
+"""
+
+# Daraz's reason dropdown ("Select a Reason") and its choices.
+_OPEN_REASON_JS = r"""
+document.querySelectorAll('[data-agent-target]')
+  .forEach(e => e.removeAttribute('data-agent-target'));
+const s = [...document.querySelectorAll(
+  '.next-select.reason, .reason-col .next-select, [class*=reason] [class*=select]')]
+  .find(e => __vis(e));
+if (!s) return false;
+s.setAttribute('data-agent-target', '1');
+return true;
+"""
+
+_REASON_OPTIONS_JS = r"""
+document.querySelectorAll('[data-agent-option]')
+  .forEach(e => e.removeAttribute('data-agent-option'));
+const opts = [...document.querySelectorAll(
+  '[role=option], .next-menu-item, .next-select-menu-item, li')]
+  .filter(e => __vis(e) && e.children.length <= 2 && (e.innerText || '').trim() &&
+    !/select a reason/i.test(e.innerText) &&
+    e.closest('.next-overlay-wrapper, .next-overlay-inner, [class*=menu], [role=listbox]'));
+opts.forEach((e, i) => e.setAttribute('data-agent-option', String(i)));
+return opts.map(e => e.innerText.trim());
+"""
+
+_REASON_CHOSEN_JS = r"""
+const s = document.querySelector('.next-select.reason, .reason-col .next-select, select');
+if (!s) return false;
+return s.tagName === 'SELECT' ? !!s.value : !s.querySelector('.next-select-placeholder');
+"""
+
+# "I have read and accepted the Cancellation Policy": the text sits next to the box, not in it.
+_POLICY_JS = r"""
+document.querySelectorAll('[data-agent-policy]')
+  .forEach(e => e.removeAttribute('data-agent-policy'));
+for (const b of document.querySelectorAll('input[type=checkbox]')) {
+  let el = b, text = '';
+  for (let i = 0; i < 5 && el.parentElement; i++) {
+    el = el.parentElement;
+    text = (el.innerText || '').trim();
+    if (text) break;
+  }
+  if (!/polic|accept/i.test(text)) continue;
+  if (b.checked || b.getAttribute('aria-checked') === 'true') return 'checked';
+  (b.closest('label') || b).setAttribute('data-agent-policy', '1');
+  return 'found';
+}
+return 'none';
+"""
+
+# SUBMIT is greyed out (class "disabled") until reason, comment and policy box are done.
+_SUBMIT_READY_JS = r"""
+const b = [...document.querySelectorAll('button')]
+  .find(e => /^submit$/i.test((e.innerText || '').trim()));
+return !!b && !b.disabled && !/disabled/.test(String(b.className));
+"""

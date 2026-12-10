@@ -64,8 +64,8 @@ export function PhotoPicker({ onChange }: { onChange: (image: Blob | null) => vo
         setDragging(false);
         pick(e.dataTransfer.files[0]);
       }}
-      className={`rounded-xl border border-dashed p-5 text-center transition ${
-        dragging ? "border-zinc-900 bg-zinc-100" : "border-zinc-300 bg-zinc-50"
+      className={`rounded-2xl border-2 border-dashed p-6 text-center transition ${
+        dragging ? "border-brand-400 bg-brand-50" : "border-zinc-200 bg-zinc-50/60 hover:border-brand-300"
       }`}
     >
       <input
@@ -86,7 +86,7 @@ export function PhotoPicker({ onChange }: { onChange: (image: Blob | null) => vo
         </>
       ) : (
         <label htmlFor="photo-input" className="block cursor-pointer">
-          <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-zinc-900 text-white">
+          <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-zinc-900 text-white shadow-lg shadow-zinc-900/20">
             <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
               <path d="M4 8h3l2-3h6l2 3h3v11H4z" strokeLinejoin="round" />
               <circle cx="12" cy="13" r="3.5" />

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent.chat import GREETING, ChatBrain, _last, is_yes
 from app.agent.llm import LLMRequired
 from app.agent.runner import TaskRunner
-from app.agent.sites import ADAPTERS
+from app.agent.sites import ADAPTERS, DEFAULT_SITE
 from app.api.tasks import (
     _IMAGE_EXT,
     _address_snapshot,
@@ -31,7 +31,7 @@ router = APIRouter()
 
 
 class ChatCreate(BaseModel):
-    site: str = "amazon"
+    site: str = "daraz"
     address_id: uuid.UUID | None = None
 
 
@@ -67,6 +67,9 @@ async def _load(session: AsyncSession, chat_id: uuid.UUID) -> ChatSession:
     chat = await session.get(ChatSession, chat_id)
     if not chat:
         raise HTTPException(404, "Chat not found")
+    if chat.site not in ADAPTERS:  # a chat from a store that was removed: shop on Daraz now
+        chat.site = DEFAULT_SITE
+        chat.draft = {**(chat.draft or {}), "site": DEFAULT_SITE}
     return chat
 
 

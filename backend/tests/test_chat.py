@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from app.agent.chat import ChatBrain, clean_draft, is_yes
 
-SITES = ["amazon", "etsy", "clearlidz", "daraz"]
+SITES = ["daraz"]
 
 
 def test_is_yes():
@@ -13,14 +13,14 @@ def test_is_yes():
 
 
 def test_clean_draft_keeps_old_values_on_junk():
-    old = {"query": "iphone 15 case", "quantity": 2, "site": "amazon", "max_price": 20.0}
-    out = clean_draft({"query": "", "quantity": 99, "site": "ebay"}, old, SITES, "amazon")
+    old = {"query": "iphone 15 case", "quantity": 2, "site": "daraz", "max_price": 2000.0}
+    out = clean_draft({"query": "", "quantity": 99, "site": "amazon"}, old, SITES, "daraz")
     assert out["query"] == "iphone 15 case"
     assert out["quantity"] == 2
-    assert out["site"] == "amazon"
-    assert out["max_price"] == 20.0
-    out = clean_draft({"max_price": None, "site": "etsy", "notes": " red "}, old, SITES, "amazon")
-    assert out["max_price"] is None and out["site"] == "etsy" and out["notes"] == "red"
+    assert out["site"] == "daraz"  # removed stores are ignored
+    assert out["max_price"] == 2000.0
+    out = clean_draft({"max_price": None, "notes": " red "}, old, SITES, "daraz")
+    assert out["max_price"] is None and out["notes"] == "red"
 
 
 def test_yes_after_confirm_starts_without_llm():
@@ -29,13 +29,13 @@ def test_yes_after_confirm_starts_without_llm():
         {"role": "assistant", "text": "Black iPhone 15 case. Shall I start?", "action": "confirm"},
         {"role": "user", "text": "Yes, start"},
     ]
-    out = brain.reply(msgs, {"query": "iphone 15 case", "site": "amazon"}, None, SITES, "amazon")
+    out = brain.reply(msgs, {"query": "iphone 15 case", "site": "daraz"}, None, SITES, "daraz")
     assert out["action"] == "start"
 
 
 def test_fallback_without_llm_starts_right_away():
     brain = ChatBrain(SimpleNamespace(client=None))
-    out = brain.reply([{"role": "user", "text": "usb c cable"}], {}, None, SITES, "amazon")
+    out = brain.reply([{"role": "user", "text": "usb c cable"}], {}, None, SITES, "daraz")
     assert out["action"] == "start" and out["draft"]["query"] == "usb c cable"
 
 
@@ -57,6 +57,6 @@ def test_no_shall_i_start_step():
          "draft": {"query": "iphone 15 case black"}}
     )  # fmt: skip
     msgs = [{"role": "user", "text": "black, under 20"}]
-    out = ChatBrain(llm).reply(msgs, {"query": "iphone 15 case"}, None, SITES, "amazon")
+    out = ChatBrain(llm).reply(msgs, {"query": "iphone 15 case"}, None, SITES, "daraz")
     assert out["action"] == "start"
     assert "?" not in out["reply"]

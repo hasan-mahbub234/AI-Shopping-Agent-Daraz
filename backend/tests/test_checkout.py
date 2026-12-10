@@ -1,59 +1,16 @@
 from types import SimpleNamespace
 
-import pytest
 
-from app.agent import checkout
-from app.agent.checkout import _address_value
-from app.agent.sites.amazon import AmazonAdapter
-from app.agent.sites.shopify import ClearlidzAdapter
-from app.models import DUMMY_ADDRESS
-
-
-def test_address_values():
-    assert _address_value(DUMMY_ADDRESS, "full_name") == "Alex Morgan"
-    assert _address_value(DUMMY_ADDRESS, "country") == "United States"
-    assert _address_value(DUMMY_ADDRESS, "postal_code") == "94103"
-    assert _address_value({"country": "zz"}, "country") == "ZZ"
-
-
-@pytest.mark.parametrize(
-    ("found", "adapter", "method"),
-    [
-        (
-            {"google_pay": {"kind": "iframe"}, "stripe": {"kind": "iframe"}},
-            ClearlidzAdapter,
-            "google_pay",
-        ),
-        ({"google_pay": None, "stripe": {"kind": "button"}}, ClearlidzAdapter, "stripe"),
-        ({"google_pay": None, "stripe": None, "options": ["PayPal"]}, ClearlidzAdapter, None),
-        ({"google_pay": None, "stripe": None}, AmazonAdapter, "account"),
-    ],
-)
-def test_payment_priority(monkeypatch, found, adapter, method):
-    monkeypatch.setattr("app.agent.sites.base.detect_payment", lambda b: found)
-    a = adapter("https://example.com", browser=SimpleNamespace(), ctx=SimpleNamespace())
-    result = a.detect_payment()
-    assert result["method"] == method
-    if method is None:
-        assert "PayPal" in result["note"]
-
-
-def test_no_card_fields_are_ever_targeted():
-    # The scanner only knows address keys: nothing for card number / CVC / expiry.
-    assert "card" not in checkout._SCAN_JS.lower()
-
-
-def test_daraz_is_registered_and_never_claims_a_wallet():
+def test_daraz_is_the_store_and_pays_cash_on_delivery():
     from app.agent.sites import ADAPTERS
     from app.agent.sites.daraz import DarazAdapter
 
-    assert ADAPTERS["daraz"] is DarazAdapter
+    assert {"daraz": DarazAdapter} == ADAPTERS
     page = SimpleNamespace(js=lambda _js: False)  # an address is saved
     adapter = DarazAdapter("https://www.daraz.com.bd", page, None)  # type: ignore[arg-type]
     adapter._to_payment_page = lambda: None  # type: ignore[method-assign]
     pay = adapter.detect_payment()
     assert pay["method"] == "cod"
-    assert not pay["google_pay"] and not pay["stripe"]
     assert "Cash on Delivery" in pay["note"]
 
 
@@ -70,15 +27,13 @@ def test_daraz_matches_region_city_area_names():
     assert DarazAdapter.best_option("Mars", areas) is None
 
 
-def test_only_daraz_cash_on_delivery_skips_approval(monkeypatch):
+def test_daraz_cash_on_delivery_skips_approval(monkeypatch):
     from app.agent.sites.daraz import DarazAdapter
 
     monkeypatch.delenv("DARAZ_COD_WITHOUT_APPROVAL", raising=False)
     daraz = DarazAdapter("https://www.daraz.com.bd", None, None)  # type: ignore[arg-type]
     assert daraz.place_without_approval({"method": "cod"})
     assert not daraz.place_without_approval({"method": None})
-    other = ClearlidzAdapter("https://www.clearlidz.com", None, None)  # type: ignore[arg-type]
-    assert not other.place_without_approval({"method": "google_pay"})
     monkeypatch.setenv("DARAZ_COD_WITHOUT_APPROVAL", "false")
     assert not daraz.place_without_approval({"method": "cod"})
 
@@ -105,3 +60,32 @@ def test_daraz_payment_page_is_not_an_order_confirmation():
         js=lambda _js: False,
     )
     assert DarazAdapter("https://www.daraz.com.bd", done, None).is_order_confirmed()
+
+
+def test_prices_with_lakh_grouping():
+    from app.agent.types import parse_price
+
+    assert parse_price("৳2,03,399") == 203399
+    assert parse_price("৳ 21,499") == 21499
+    assert parse_price("Rs. 1,299") == 1299
+    assert parse_price("৳0") == 0
+
+
+def test_daraz_cancel_counts_as_done_once_the_form_leaves_after_submit(monkeypatch):
+    from app.agent.sites import daraz
+
+    monkeypatch.setattr(daraz.time, "sleep", lambda _s: None)
+    form_gone = {"yes": False}
+    page = SimpleNamespace(
+        text=lambda _n=0: "Order #690295735176723 Package 1",
+        js=lambda code: form_gone["yes"] if code == daraz._CANCEL_FORM_GONE_JS else None,
+    )
+    adapter = daraz.DarazAdapter("https://www.daraz.com.bd", page, None)  # type: ignore[arg-type]
+    form_gone["yes"] = True
+    assert not adapter._cancel_confirmed()  # SUBMIT not clicked yet: never assumed
+    adapter.cancel_submitted = True
+    assert adapter._cancel_confirmed()
+    form_gone["yes"] = False  # still on the form (e.g. an error after SUBMIT)
+    assert not adapter._cancel_confirmed()
+    page.text = lambda _n=0: "Your cancellation request has been submitted"
+    assert adapter._cancel_confirmed()

@@ -1,13 +1,13 @@
 import { AddressBook } from "@/components/AddressBook";
+import { PageHeader } from "@/components/PageHeader";
 
 export default function AddressesPage() {
   return (
     <div className="mx-auto max-w-3xl">
-      <h1 className="mb-1 text-2xl font-semibold tracking-tight">Addresses</h1>
-      <p className="mb-6 text-sm text-zinc-500">
-        The agent types the chosen address into checkout (shipping and billing). Card details are
-        never stored here: payment goes through Google Pay or Stripe, and you confirm it there.
-      </p>
+      <PageHeader title="Addresses">
+        The agent fills Daraz&apos;s delivery form from the chosen address the first time; Daraz
+        then remembers it. Orders are paid with Cash on Delivery, so no card details are stored.
+      </PageHeader>
       <AddressBook />
     </div>
   );

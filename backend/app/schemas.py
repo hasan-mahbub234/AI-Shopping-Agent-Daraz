@@ -9,7 +9,7 @@ from app.models import TaskStatus
 
 class TaskCreate(BaseModel):
     query: str = Field(min_length=2, max_length=500, description="What to buy, in plain words")
-    site: str = Field(description="Site key, e.g. amazon, etsy, clearlidz, daraz")
+    site: str = Field(default="daraz", description="Store key: daraz")
     quantity: int = Field(default=1, ge=1, le=20)
     max_price: Decimal | None = Field(default=None, gt=0, description="Max price per item")
     notes: str | None = Field(default=None, max_length=1000, description="Size, color, etc.")
@@ -29,6 +29,8 @@ class TaskOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    kind: str = "buy"
+    order_task_id: uuid.UUID | None = None
     query: str
     site: str
     quantity: int
@@ -46,6 +48,9 @@ class TaskOut(BaseModel):
     selected_product: dict | None
     checkout_summary: dict | None
     order_confirmation: str | None
+    order_number: str | None = None
+    order_cancelled_at: datetime | None = None
+    can_cancel_order: bool = False
     has_screenshot: bool = False
     approval_expires_at: datetime | None
     created_at: datetime

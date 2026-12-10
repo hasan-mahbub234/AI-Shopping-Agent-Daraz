@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shutil
+import signal
+import time
 from pathlib import Path
 
 from app.agent.types import AgentError
@@ -77,3 +80,33 @@ def running_profile(port: int) -> Path | None:
                 if a.startswith(b"--user-data-dir="):
                     return Path(a.split(b"=", 1)[1].decode()).expanduser()
     return None
+
+
+def running_chrome_pid(port: int) -> int | None:
+    """PID of the main Chrome process listening on this debug port (Linux), if any."""
+    flag = f"--remote-debugging-port={port}".encode()
+    for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            args = cmdline.read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if flag in args and not any(a.startswith(b"--type=") for a in args):
+            return int(cmdline.parent.name)
+    return None
+
+
+def close_chrome(port: int, wait: float = 15) -> bool:
+    """Close the Chrome on this debug port (it saves its logins on a normal close)."""
+    pid = running_chrome_pid(port)
+    if pid is None:
+        return True
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return True
+    end = time.time() + wait
+    while time.time() < end:
+        if running_chrome_pid(port) is None:
+            return True
+        time.sleep(0.3)
+    return False

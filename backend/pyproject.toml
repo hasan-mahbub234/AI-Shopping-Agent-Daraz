@@ -1,7 +1,7 @@
 [project]
 name = "ai-shopping-agent"
 version = "0.1.0"
-description = "AI agent that finds and buys products on Amazon, Etsy and Shopify stores"
+description = "AI agent that finds and buys products on Daraz with Cash on Delivery"
 authors = [
     { name = "Mahbub Hasan", email = "hasan.mahbub009@gmail.com" }
 ]

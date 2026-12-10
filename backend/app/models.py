@@ -19,6 +19,7 @@ class TaskStatus(enum.StrEnum):
     filling_details = "filling_details"
     awaiting_approval = "awaiting_approval"
     placing_order = "placing_order"
+    cancelling_order = "cancelling_order"  # cancelling a placed order on the store
     needs_user = "needs_user"  # CAPTCHA, login or payment details: finish it in the browser window
     completed = "completed"
     rejected = "rejected"
@@ -39,6 +40,9 @@ class ShoppingTask(Base):
     __tablename__ = "agent_shopping_tasks"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    # "buy" places an order; "cancel" cancels the order of task order_task_id on the store.
+    kind: Mapped[str] = mapped_column(String(16), default="buy", server_default="buy")
+    order_task_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     query: Mapped[str] = mapped_column(Text)
     site: Mapped[str] = mapped_column(String(32), index=True)
     quantity: Mapped[int] = mapped_column(Integer, default=1)
@@ -52,7 +56,7 @@ class ShoppingTask(Base):
     image_description: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Snapshot of the address used for this order (so later edits don't change history)
     shipping_address: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    # {"method": "google_pay" | "stripe" | "account" | None, "available": [...], "note": str}
+    # {"method": "cod" | None, "available": [...], "note": str}
     payment: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
     status: Mapped[TaskStatus] = mapped_column(
@@ -66,6 +70,12 @@ class ShoppingTask(Base):
     selected_product: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     checkout_summary: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     order_confirmation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The store's order number, when its confirmation page shows one (used to cancel).
+    order_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Set on a placed order once the agent cancelled it on the store.
+    order_cancelled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     screenshot_path: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     approval_expires_at: Mapped[datetime | None] = mapped_column(
@@ -150,7 +160,7 @@ class ChatSession(Base):
     messages: Mapped[list] = mapped_column(JSONB, default=list)
     # What the assistant has worked out so far: {query, notes, quantity, max_price, site}
     draft: Mapped[dict] = mapped_column(JSONB, default=dict)
-    site: Mapped[str] = mapped_column(String(32), default="amazon")
+    site: Mapped[str] = mapped_column(String(32), default="daraz")
     address_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     image_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     image_description: Mapped[str | None] = mapped_column(Text, nullable=True)

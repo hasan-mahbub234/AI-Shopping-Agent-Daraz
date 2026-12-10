@@ -1,6 +1,7 @@
 import asyncio
 import shutil
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from app.agent.runner import TaskRunner
 from app.agent.sites import ADAPTERS, base_url_for
 from app.config import get_settings
 from app.db import get_session
-from app.models import TERMINAL_STATUSES, Address, ShoppingTask, TaskStatus
+from app.models import TERMINAL_STATUSES, Address, ShoppingTask, TaskEvent, TaskStatus
 from app.schemas import SiteOut, TaskCreate, TaskDetail, TaskOut
 
 router = APIRouter()
@@ -35,6 +36,13 @@ def _out(task: ShoppingTask, model: type[TaskOut] = TaskOut) -> TaskOut:
     data = model.model_validate(task)
     data.has_screenshot = bool(task.screenshot_path and Path(task.screenshot_path).exists())
     data.has_image = bool(task.image_path and Path(task.image_path).exists())
+    data.can_cancel_order = (
+        task.kind == "buy"
+        and task.status == TaskStatus.completed
+        and task.order_cancelled_at is None
+        and task.site in ADAPTERS
+        and ADAPTERS[task.site].supports_cancel
+    )
     return data
 
 
@@ -152,14 +160,14 @@ async def create_task(
 @router.post("/tasks/voice", response_model=TaskOut, status_code=201)
 async def create_task_from_voice(
     audio: UploadFile = File(...),
-    site: str = Form("amazon"),
+    site: str = Form("daraz"),
     quantity: int | None = Form(None, ge=1, le=20),
     max_price: Decimal | None = Form(None, gt=0),
     address_id: uuid.UUID | None = Form(None),
     session: AsyncSession = Depends(get_session),
     runner: TaskRunner = Depends(get_runner),
 ) -> TaskOut:
-    """Speak the request ("two black USB-C cables on Amazon under 15 dollars")."""
+    """Speak the request ("two black USB-C cables under 500 taka")."""
     await ensure_free(session, runner)
     data = await _read_upload(audio, ("audio/", "video/webm"))
     brain = runner.brain
@@ -201,7 +209,7 @@ _IMAGE_EXT = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", 
 @router.post("/tasks/image", response_model=TaskOut, status_code=201)
 async def create_task_from_image(
     image: UploadFile = File(...),
-    site: str = Form("amazon"),
+    site: str = Form("daraz"),
     notes: str | None = Form(None, max_length=1000),
     quantity: int = Form(1, ge=1, le=20),
     max_price: Decimal | None = Form(None, gt=0),
@@ -367,3 +375,62 @@ async def delete_history(session: AsyncSession = Depends(get_session)) -> dict:
         await session.delete(task)  # its activity log goes with it
     await session.commit()
     return {"deleted": len(rows)}
+
+
+# ------------------------------------------------------------------ cancelling a placed order
+@router.post("/tasks/{task_id}/mark-cancelled", response_model=TaskOut)
+async def mark_cancelled(
+    task_id: uuid.UUID, session: AsyncSession = Depends(get_session)
+) -> TaskOut:
+    """The order was cancelled outside the agent (by you on the store, or the agent's cancel
+    task couldn't see the confirmation): record it. Nothing changes on the store."""
+    order = await _load(session, task_id)
+    if order.kind != "buy" or order.status != TaskStatus.completed:
+        raise HTTPException(409, "Only placed orders can be marked as cancelled.")
+    if order.order_cancelled_at is None:
+        order.order_cancelled_at = datetime.now(UTC)
+        session.add(
+            TaskEvent(task_id=order.id, level="info", message="You marked this order as cancelled.")
+        )
+        await session.commit()
+    session.expire_all()
+    return _out(await _load(session, task_id))
+
+
+@router.post("/tasks/{task_id}/cancel-order", response_model=TaskOut, status_code=201)
+async def cancel_order(
+    task_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    runner: TaskRunner = Depends(get_runner),
+) -> TaskOut:
+    """You set a placed order to Cancel in the order history: the agent cancels it on the
+    store, as a task of its own."""
+    order = await _load(session, task_id)
+    if order.kind != "buy" or order.status != TaskStatus.completed:
+        raise HTTPException(409, "Only orders the agent placed can be cancelled.")
+    if order.order_cancelled_at:
+        raise HTTPException(409, "This order is already cancelled.")
+    if order.site not in ADAPTERS or not ADAPTERS[order.site].supports_cancel:
+        raise HTTPException(409, f"Cancelling orders on {order.site} isn't supported.")
+    running = await session.scalar(
+        select(ShoppingTask.id).where(
+            ShoppingTask.kind == "cancel",
+            ShoppingTask.order_task_id == order.id,
+            ShoppingTask.status.not_in(TERMINAL_STATUSES),
+        )
+    )
+    if running:
+        raise HTTPException(409, "The agent is already cancelling this order.")
+    task = ShoppingTask(
+        kind="cancel",
+        order_task_id=order.id,
+        query=f"Cancel order: {order.query}"[:500],
+        site=order.site,
+        quantity=order.quantity,
+        input_type=order.input_type,
+        selected_product=order.selected_product,
+        checkout_summary=order.checkout_summary,
+        order_number=order.order_number,
+        shipping_address=order.shipping_address,
+    )
+    return await _start(session, runner, task)

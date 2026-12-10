@@ -75,20 +75,20 @@ export function VoiceRecorder({ onChange }: { onChange: (audio: Blob | null) => 
   }
 
   return (
-    <div className="rounded-xl border border-dashed border-zinc-300 bg-zinc-50 p-5 text-center">
+    <div className="rounded-2xl border-2 border-dashed border-zinc-200 bg-zinc-50/60 p-6 text-center">
       {state === "idle" && (
         <>
           <button
             type="button"
             onClick={start}
-            className="mx-auto flex size-16 items-center justify-center rounded-full bg-zinc-900 text-white transition hover:bg-zinc-700"
+            className="mx-auto flex size-16 items-center justify-center rounded-full bg-zinc-900 text-white shadow-lg shadow-zinc-900/20 transition hover:scale-105"
             aria-label="Start recording"
           >
             <MicIcon />
           </button>
           <p className="mt-3 text-sm text-zinc-600">Tap and say what you want to buy</p>
           <p className="mt-1 text-xs text-zinc-500">
-            e.g. &ldquo;Two black USB-C cables on Amazon under fifteen dollars&rdquo;
+            e.g. &ldquo;Two black USB-C cables under five hundred taka&rdquo;
           </p>
         </>
       )}

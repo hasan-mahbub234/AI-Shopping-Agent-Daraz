@@ -155,3 +155,43 @@ def test_value_choice_counts_sold_when_shown():
         p.extra["sold"] = None
     idx, _ = ShoppingBrain.choose_value(items, [0, 1, 2], None)
     assert idx == 0
+
+
+def test_parse_order_number():
+    from app.agent.types import parse_order_number
+
+    assert parse_order_number("Thank you! Your order number is 612345678901") == "612345678901"
+    assert parse_order_number("Order #612345678901 placed") == "612345678901"
+    assert parse_order_number("confirm your order number, sender information") is None
+
+
+def test_page_script_runs_again_when_the_page_reloads_mid_script(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    import pytest
+
+    from app.agent import browser as browser_mod
+    from app.agent.types import AgentError
+
+    monkeypatch.setattr(browser_mod.time, "sleep", lambda _s: None)
+    reloads = {"left": 1}
+
+    async def evaluate(_expr, await_promise=True):
+        if reloads["left"]:
+            reloads["left"] -= 1
+            # What SeleniumBase raises when Chrome drops the script on navigation.
+            raise TypeError("cannot unpack non-iterable NoneType object")
+        return '{"ok": true}'
+
+    loop = asyncio.new_event_loop()
+    b = object.__new__(browser_mod.BrowserSession)
+    b.sb = SimpleNamespace(loop=loop, page=SimpleNamespace(evaluate=evaluate))
+    b.lost = False
+    try:
+        assert b.js("return {ok: true}") == {"ok": True}  # one reload: tried again
+        reloads["left"] = 5
+        with pytest.raises(AgentError, match="kept reloading"):
+            b.js("return 1")
+    finally:
+        loop.close()

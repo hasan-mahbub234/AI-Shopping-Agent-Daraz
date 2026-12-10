@@ -8,7 +8,7 @@ import { PhotoPicker } from "./PhotoPicker";
 import { VoiceRecorder } from "./VoiceRecorder";
 
 const input =
-  "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10";
+  "field";
 
 type Mode = "text" | "voice" | "image";
 const MODES: { key: Mode; label: string }[] = [
@@ -20,9 +20,9 @@ const MODES: { key: Mode; label: string }[] = [
 export function NewTaskForm() {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("text");
-  const [sites, setSites] = useState<Site[]>([]);
   const [addresses, setAddresses] = useState<Address[]>([]);
-  const [site, setSite] = useState("amazon");
+  const [sites, setSites] = useState<Site[]>([]);
+  const [site, setSite] = useState("daraz");
   const [addressId, setAddressId] = useState("");
   const [query, setQuery] = useState("");
   const [notes, setNotes] = useState("");
@@ -34,7 +34,10 @@ export function NewTaskForm() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api.sites().then(setSites).catch((e) => setError(`Backend not reachable: ${e.message}`));
+    api
+      .sites()
+      .then(setSites)
+      .catch((e) => setError(`Backend not reachable: ${e.message}`));
     api
       .addresses()
       .then((list) => {
@@ -73,8 +76,8 @@ export function NewTaskForm() {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-      <div role="tablist" aria-label="How to ask" className="grid grid-cols-3 gap-1 rounded-lg bg-zinc-100 p-1">
+    <form onSubmit={submit} className="card space-y-5 p-6">
+      <div role="tablist" aria-label="How to ask" className="grid grid-cols-3 gap-1 rounded-xl bg-zinc-100/80 p-1">
         {MODES.map((m) => (
           <button
             key={m.key}
@@ -85,8 +88,8 @@ export function NewTaskForm() {
               setMode(m.key);
               setError(null);
             }}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
-              mode === m.key ? "bg-white shadow-sm" : "text-zinc-600 hover:text-zinc-900"
+            className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
+              mode === m.key ? "bg-white text-brand-600 shadow-sm ring-1 ring-zinc-200/70" : "text-zinc-600 hover:text-zinc-900"
             }`}
           >
             {m.label}
@@ -103,7 +106,7 @@ export function NewTaskForm() {
             id="query"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="e.g. Anker USB-C to USB-C cable 6ft"
+            placeholder="e.g. Xiaomi Redmi Buds 6 Active"
             className={input}
           />
         </div>
@@ -111,31 +114,21 @@ export function NewTaskForm() {
       {mode === "voice" && <VoiceRecorder onChange={setAudio} />}
       {mode === "image" && <PhotoPicker onChange={setImage} />}
 
-      <fieldset>
-        <legend className="mb-1.5 block text-sm font-medium">
-          Where?{" "}
-          {mode === "voice" && (
-            <span className="font-normal text-zinc-500">(or just say the store)</span>
-          )}
-        </legend>
-        <div className="flex flex-wrap gap-2">
-          {(sites.length ? sites : [{ key: "amazon", name: "Amazon", base_url: "" }]).map((s) => (
-            <button
-              type="button"
-              key={s.key}
-              onClick={() => setSite(s.key)}
-              aria-pressed={site === s.key}
-              className={`rounded-lg border px-3.5 py-1.5 text-sm transition ${
-                site === s.key
-                  ? "border-zinc-900 bg-zinc-900 text-white"
-                  : "border-zinc-300 bg-white hover:border-zinc-500"
-              }`}
-            >
-              {s.name}
-            </button>
-          ))}
+      {sites.length > 1 && (
+        <div>
+          <label htmlFor="store" className="mb-1.5 block text-sm font-medium">
+            Store
+          </label>
+          <select id="store" value={site} onChange={(e) => setSite(e.target.value)} className={input}>
+            {sites.map((s) => (
+              <option key={s.key} value={s.key}>
+                {s.name}
+              </option>
+            ))}
+          </select>
         </div>
-      </fieldset>
+      )}
+
 
       <div className="grid grid-cols-2 gap-3">
         <div>
@@ -163,7 +156,7 @@ export function NewTaskForm() {
             step="0.01"
             value={maxPrice}
             onChange={(e) => setMaxPrice(e.target.value)}
-            placeholder="25.00"
+            placeholder="e.g. 2000 (৳)"
             className={input}
           />
         </div>
@@ -178,7 +171,7 @@ export function NewTaskForm() {
             id="notes"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder={mode === "image" ? "e.g. same but in blue" : "e.g. black, for Jeep JL"}
+            placeholder={mode === "image" ? "e.g. same but in blue" : "e.g. black, 128GB"}
             className={input}
           />
         </div>
@@ -189,7 +182,7 @@ export function NewTaskForm() {
           <label htmlFor="address" className="block text-sm font-medium">
             Ship &amp; bill to
           </label>
-          <Link href="/addresses" className="text-xs text-zinc-500 underline hover:text-zinc-900">
+          <Link href="/addresses" className="text-xs font-medium text-brand-600 hover:text-brand-700">
             Manage addresses
           </Link>
         </div>
@@ -208,18 +201,18 @@ export function NewTaskForm() {
           </select>
         ) : (
           <p className="text-sm text-zinc-500">
-            No saved address. <Link href="/addresses" className="underline">Add one</Link> so the
+            No saved address. <Link href="/addresses" className="font-medium text-brand-600 hover:underline">Add one</Link> so the
             agent can fill checkout for you.
           </p>
         )}
       </div>
 
-      {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
+      {error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 ring-1 ring-rose-100">{error}</p>}
 
       <button
         type="submit"
         disabled={busy || !ready}
-        className="w-full rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-zinc-700 disabled:opacity-40"
+        className="btn-primary w-full py-3"
       >
         {busy
           ? mode === "voice"

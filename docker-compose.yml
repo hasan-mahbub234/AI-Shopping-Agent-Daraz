@@ -1,0 +1,62 @@
+# AI Shopping Agent: PostgreSQL + backend (with the agent's Chrome) + frontend.
+#   cp .env.example .env    # add your OPENAI_API_KEY
+#   docker compose up --build
+# App: http://localhost:3000 · Agent's browser: http://localhost:7900 · API: http://localhost:8000
+name: ai-shopping-agent
+
+x-db: &db-env
+  POSTGRES_USER: ${POSTGRES_USER:-shop}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shop}
+  POSTGRES_DB: ${POSTGRES_DB:-shop}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: *db-env
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-shop}:${POSTGRES_PASSWORD:-shop}@db:5432/${POSTGRES_DB:-shop}
+      STORAGE_ROOT: /data
+      HEADLESS: "false"
+      CHROME_DEBUG_PORT: "" # the agent runs its own Chrome inside the container
+      CHROME_SANDBOX: "false" # the container is the sandbox (see README)
+      CORS_ORIGINS: '["http://localhost:3000"]'
+    ports:
+      - "8000:8000"
+      - "127.0.0.1:7900:7900" # noVNC viewer of the agent's browser (this computer only)
+    volumes:
+      - agent-data:/data # Chrome profile (your Google/Daraz logins), screenshots, uploads
+    shm_size: 2gb # Chrome needs more shared memory than Docker's default 64 MB
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
+        NEXT_PUBLIC_BROWSER_VIEW_URL: ${NEXT_PUBLIC_BROWSER_VIEW_URL:-http://localhost:7900/vnc.html?autoconnect=1&resize=scale}
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  db-data:
+  agent-data:

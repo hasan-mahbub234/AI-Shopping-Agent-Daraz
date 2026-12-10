@@ -1,14 +1,13 @@
 import { ChromeAccountPicker } from "@/components/ChromeAccountPicker";
+import { PageHeader } from "@/components/PageHeader";
 
 export default function AccountPage() {
   return (
     <div className="mx-auto max-w-3xl">
-      <h1 className="mb-1 text-2xl font-semibold tracking-tight">Account</h1>
-      <p className="mb-6 text-sm text-zinc-500">
-        The agent shops as one of the Google accounts signed in to your Chrome: it uses that
-        profile&apos;s store logins, and picks this account when a store offers &quot;Continue with
-        Google&quot;. It never types a password.
-      </p>
+      <PageHeader title="Account">
+        Which Google account the agent shops with: it uses that account&apos;s Daraz login, and
+        picks it when Daraz offers &quot;Continue with Google&quot;. The agent never types a password.
+      </PageHeader>
       <ChromeAccountPicker />
     </div>
   );
