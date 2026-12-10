@@ -1,6 +1,4 @@
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
-/** Where you watch and help the agent's browser (noVNC, when it runs in Docker), if set. */
-export const BROWSER_VIEW_URL = process.env.NEXT_PUBLIC_BROWSER_VIEW_URL || null;
 
 export type TaskStatus =
   | "queued"
@@ -189,6 +187,8 @@ export interface ChromeAccount {
   profiles: { email: string; name: string }[];
   uses_your_chrome: boolean;
   signin_open: boolean;
+  /** Where you watch and help the agent's own browser (Docker's viewer), if there is one. */
+  viewer_url: string | null;
 }
 
 function audioName(audio: Blob): string {

@@ -1,8 +1,10 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.oschrome import default_agent_dir, default_chrome_dir
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 PROJECT_DIR = BACKEND_DIR.parent
@@ -36,12 +38,17 @@ class Settings(BaseSettings):
     chrome_debug_host: str = "127.0.0.1"
     # If that Chrome isn't open when a task starts, open it with this profile folder (and close
     # it again when the task ends).
-    chrome_agent_profile: Path = Path("~/.config/ai-shopping-chrome")
+    chrome_agent_profile: Path = Field(default_factory=default_agent_dir)
     # The Google account to shop as is chosen on the app's Account page (stored in the database).
-    chrome_user_data_dir: Path = Path("~/.config/google-chrome")  # your normal Chrome folder
+    # Your normal Chrome folder (found for Linux, macOS and Windows), and the Chrome program.
+    chrome_user_data_dir: Path = Field(default_factory=default_chrome_dir)
+    chrome_path: str | None = None
     # Chrome's own sandbox. Docker turns it off: the container is the sandbox there, and Chrome's
     # can't start inside Docker's default security profile.
     chrome_sandbox: bool = True
+    # Where you watch and help the agent's own browser (Docker's noVNC viewer). Unset when the
+    # agent uses your Chrome: its window is then on your desktop.
+    browser_view_url: str | None = None
     # How long the agent waits for you to solve a CAPTCHA / log in / finish payment.
     human_wait_minutes: int = 10
 

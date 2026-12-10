@@ -176,7 +176,7 @@ function AddressForm({
         // Addresses always use the email of the account the agent shops as.
         if (c.email) setV((cur) => ({ ...cur, email: c.email! }));
       })
-      .catch(() => setChrome({ email: null, profiles: [], uses_your_chrome: false, signin_open: false }));
+      .catch(() => setChrome({ email: null, profiles: [], uses_your_chrome: false, signin_open: false, viewer_url: null }));
   }, []);
 
   const set = (k: keyof AddressInput) => (e: React.ChangeEvent<HTMLInputElement>) =>

@@ -4,7 +4,6 @@ import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
 import {
   api,
-  BROWSER_VIEW_URL,
   PAYMENT_LABEL,
   siteName,
   TERMINAL,
@@ -27,6 +26,11 @@ export function TaskView({ params }: { params: Promise<{ id: string }> }) {
     error,
     refresh,
   } = usePoll<TaskDetail>(fetcher, 2000, isFinished);
+  // Docker's viewer of the agent's browser; none when it uses your Chrome on this desktop.
+  const [viewer, setViewer] = useState<string | null>(null);
+  useEffect(() => {
+    api.chromeAccount().then((a) => setViewer(a.viewer_url), () => {});
+  }, []);
 
   if (error && !task)
     return (
@@ -110,8 +114,8 @@ export function TaskView({ params }: { params: Promise<{ id: string }> }) {
             can tell it now.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
-            {BROWSER_VIEW_URL && (
-              <a href={BROWSER_VIEW_URL} target="_blank" rel="noreferrer" className="btn-primary">
+            {viewer && (
+              <a href={viewer} target="_blank" rel="noreferrer" className="btn-primary">
                 Open the agent&apos;s browser ↗
               </a>
             )}
@@ -120,7 +124,7 @@ export function TaskView({ params }: { params: Promise<{ id: string }> }) {
               action="resume"
               label="I've done it, continue"
               onDone={refresh}
-              subtle={!!BROWSER_VIEW_URL}
+              subtle={!!viewer}
             />
           </div>
         </section>

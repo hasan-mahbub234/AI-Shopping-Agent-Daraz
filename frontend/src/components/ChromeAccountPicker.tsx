@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, BROWSER_VIEW_URL, type ChromeAccount } from "@/lib/api";
+import { api, type ChromeAccount } from "@/lib/api";
 
 export function ChromeAccountPicker() {
   const [data, setData] = useState<ChromeAccount | null>(null);
@@ -97,12 +97,13 @@ function OwnBrowser({ data, onChange }: { data: ChromeAccount; onChange: (d: Chr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const open = data.signin_open;
+  const viewer = data.viewer_url;
 
-  async function run(action: () => Promise<ChromeAccount>, viewer = false) {
+  async function run(action: () => Promise<ChromeAccount>, show = false) {
     setBusy(true);
     setError(null);
     // Open the viewer tab on the click itself, or the browser blocks it as a popup.
-    const tab = viewer && BROWSER_VIEW_URL ? window.open(BROWSER_VIEW_URL, "_blank") : null;
+    const tab = show && viewer ? window.open(viewer, "_blank") : null;
     try {
       onChange(await action());
     } catch (e) {
@@ -145,8 +146,8 @@ function OwnBrowser({ data, onChange }: { data: ChromeAccount; onChange: (d: Chr
             The agent&apos;s browser is open on Daraz&apos;s sign-in page.
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            {BROWSER_VIEW_URL && (
-              <a href={BROWSER_VIEW_URL} target="_blank" rel="noreferrer" className="btn-secondary">
+            {viewer && (
+              <a href={viewer} target="_blank" rel="noreferrer" className="btn-secondary">
                 Show the browser ↗
               </a>
             )}
@@ -177,9 +178,8 @@ function OwnBrowser({ data, onChange }: { data: ChromeAccount; onChange: (d: Chr
       )}
       {error && <Note ok={false} text={error} />}
       <p className="rounded-xl bg-zinc-50 px-3 py-2 text-xs text-zinc-600 ring-1 ring-zinc-200">
-        Running the app without Docker? Set <code className="font-mono">CHROME_DEBUG_PORT=9222</code> for
-        the backend to pick a Google account that&apos;s already signed in to your own Chrome here
-        instead.
+        Want the agent to use the Google account already signed in to this computer&apos;s Chrome?
+        Start the app with <code className="font-mono">./start.sh</code> instead (see the README).
       </p>
     </section>
   );

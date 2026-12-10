@@ -23,6 +23,8 @@ class ChromeAccountOut(BaseModel):
     uses_your_chrome: bool
     # The agent's own browser is open on Daraz's sign-in page (own-browser mode only).
     signin_open: bool = False
+    # Link to watch the agent's own browser (Docker's viewer), when there is one.
+    viewer_url: str | None = None
 
 
 class ChromeAccountIn(BaseModel):
@@ -36,11 +38,13 @@ def _profiles() -> list[ChromeProfile]:
 
 @router.get("/settings/chrome-account", response_model=ChromeAccountOut)
 async def get_account(request: Request) -> ChromeAccountOut:
+    live = Settings()
     return ChromeAccountOut(
         email=await get_chrome_account(),
         profiles=_profiles(),
-        uses_your_chrome=bool(Settings().chrome_debug_port),
+        uses_your_chrome=bool(live.chrome_debug_port),
         signin_open=request.app.state.runner.signin_open,
+        viewer_url=None if live.chrome_debug_port else (live.browser_view_url or None),
     )
 
 

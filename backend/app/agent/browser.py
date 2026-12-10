@@ -10,7 +10,6 @@ import asyncio
 import contextlib
 import json
 import logging
-import shutil
 import subprocess
 import threading
 import time
@@ -26,6 +25,7 @@ from seleniumbase.undetected.cdp_driver import cdp_util
 
 from app.agent.chrome_profiles import close_chrome, running_profile
 from app.agent.types import AgentError, BrowserLost
+from app.oschrome import detached, find_chrome
 
 log = logging.getLogger(__name__)
 
@@ -50,14 +50,9 @@ _launch_lock = threading.Lock()
 
 
 def chrome_binary() -> str | None:
-    return next(
-        (
-            shutil.which(c)
-            for c in ("google-chrome", "google-chrome-stable", "chromium")
-            if shutil.which(c)
-        ),
-        None,
-    )
+    from app.config import Settings
+
+    return find_chrome(Settings().chrome_path)
 
 
 def launch_chrome(port: int, profile: Path, host: str = "127.0.0.1") -> subprocess.Popen | None:
@@ -84,7 +79,7 @@ def launch_chrome(port: int, profile: Path, host: str = "127.0.0.1") -> subproce
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            start_new_session=True,
+            **detached(),
         )
         for _ in range(30):
             if port_alive(host, port, 1):

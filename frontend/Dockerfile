@@ -8,12 +8,9 @@ FROM node:22-alpine AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-# Baked into the browser code at build time: where your browser reaches the backend, and the
-# agent's browser viewer (noVNC).
+# Baked into the browser code at build time: where your browser reaches the backend.
 ARG NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
-ARG NEXT_PUBLIC_BROWSER_VIEW_URL=
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
-    NEXT_PUBLIC_BROWSER_VIEW_URL=$NEXT_PUBLIC_BROWSER_VIEW_URL \
     NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 

@@ -39,6 +39,7 @@ from app.agent.types import (
 from app.config import Settings
 from app.db import SessionLocal
 from app.models import TERMINAL_STATUSES, Address, ShoppingTask, TaskEvent, TaskStatus
+from app.oschrome import detached
 
 log = logging.getLogger(__name__)
 
@@ -329,7 +330,7 @@ class TaskRunner:
                 [*args, login],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                start_new_session=True,
+                **detached(),
             )
             log.info("Opened the sign-in browser on %s", login)
 
